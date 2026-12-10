@@ -1,0 +1,32 @@
+name: narrate
+run-name: narrate
+on:
+  workflow_dispatch:
+    inputs:
+      ticket: {description: 'sealed ticket', required: true}
+permissions: {contents: read}
+env:
+  TICKET: ${{ inputs.ticket }}
+  ENGINE_PRIVATE_KEY: ${{ secrets.ENGINE_PRIVATE_KEY }}
+  CONTENT_SSH_KEY: ${{ secrets.CONTENT_SSH_KEY }}
+jobs:
+  narrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/open-ticket.sh && bash tools/get-content.sh
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y espeak-ng ffmpeg > /dev/null
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: |
+          pip -q install torch --index-url https://download.pytorch.org/whl/cpu
+          pip -q install "kokoro>=0.9.4" soundfile "misaki[en]"
+      - run: |
+          set -euo pipefail
+          T=$RUNNER_TEMP/ticket.json; ep=$(jq -r .ep $T); O=$RUNNER_TEMP/narration
+          python tools/narrate.py "content/episodes/$ep" $O "$(jq -r .voice $T)" "$(jq -r '.speed // 0.92' $T)" "$(jq -r '.pause // 0.9' $T)"
+          for w in $O/*.wav; do ffmpeg -v error -i $w -ar 48000 -ac 2 -c:a libmp3lame -b:a 192k ${w%.wav}.mp3 && rm $w; done
+          tar -C $O -cf $RUNNER_TEMP/narration.tar . && rm -rf $O content
+          bash tools/lock-owner.sh $RUNNER_TEMP/narration.tar $RUNNER_TEMP/locked
+      - uses: actions/upload-artifact@v4
+        with: {name: narration, path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
