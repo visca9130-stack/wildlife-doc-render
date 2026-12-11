@@ -1,6 +1,6 @@
 """prep_media.py <content_dir> <ep> <work_dir> <res(2160|1440|1080)>
 episodes/<ep>/assets.json : {"user_agent": "...", "items": [{name, url, kind: film|music|sfx, license, author, source}]}
-   url may be "gen:testsrc:<sec>" or "gen:tone:<sec>" for tests.
+   url may be "gen:testsrc:<sec>" or "gen:tone:<sec>" for tests, or "dvids:<video id>" (official DVIDS API, best landscape mp4; needs DVIDS_API_KEY).
 episodes/<ep>/cuts.json   : {clip: {src, ss, t}}  (films not used as a cut source become one whole clip)
 episodes/<ep>/narration/  : sNN.mp3 + timing.json (from narrate.yml)
 Builds public/<ep>/{clips,music,voice}/, public/<ep>/timeline.json, and a report folder (media.json, proofs, warnings)."""
@@ -38,6 +38,11 @@ def fetch(a):
             run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'sine=f=220:d={sec}', '-f', 'lavfi', '-i', f'sine=f=330:d={sec}',
                  '-filter_complex', 'amix=inputs=2,volume=0.5', '-c:a', 'libmp3lame', out])
         return a['name'], out
+    if u.startswith('dvids:'):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import dvids
+        u, info = dvids.best_file(u.split(':', 1)[1]); ext = '.mp4'
+        a['dvids'] = info
     out = f'{SRC}/{a["name"]}{ext}'
     for i in range(4):
         r = subprocess.run(['curl', '-sSL', '--fail', '--retry', '3', '-A', UA, '-o', out, u], capture_output=True, text=True)
