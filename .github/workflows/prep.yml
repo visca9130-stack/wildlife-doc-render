@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           T=$RUNNER_TEMP/ticket.json; ep=$(jq -r .ep $T)
           python3 tools/prep_media.py content "$ep" $RUNNER_TEMP/work "$(jq -r '.res // 2160' $T)"
-          tar -C content -cf - "public/$ep" | openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -out $RUNNER_TEMP/prep.tar.enc
+          tar -C content --remove-files -cf - "public/$ep" | openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass env:CHUNK_KEY -out $RUNNER_TEMP/prep.tar.enc
           tar -C $RUNNER_TEMP/work/report -cf $RUNNER_TEMP/report.tar .
           bash tools/lock-owner.sh $RUNNER_TEMP/report.tar $RUNNER_TEMP/locked
           rm -rf content $RUNNER_TEMP/work $RUNNER_TEMP/report.tar
