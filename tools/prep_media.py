@@ -68,8 +68,6 @@ if RES <= 480:
     open(f'{REP}/warnings.txt', 'w').write(chr(10).join(warn) + chr(10))
     shutil.rmtree(SRC, ignore_errors=True)
     print(f'review: {sum(1 for v in res.values() if v)} of {len(res)} clips, {len(warn)} warnings'); sys.exit(0)
-with ThreadPoolExecutor(4) as ex:
-    src = dict(ex.map(fetch, items))
 kind = {a['name']: a.get('kind', 'film') for a in items}
 cp = os.path.join(E, 'cuts.json')
 cuts = json.load(open(cp)) if os.path.exists(cp) else {}
@@ -79,10 +77,9 @@ for n, k in kind.items():
     if k == 'film' and n not in used:
         jobs[n] = (n, 0, None)
 VF = f'scale={Wd}:{H}:force_original_aspect_ratio=increase,crop={Wd}:{H},fps=30,setsar=1,format=yuv420p'
-def make_clip(item):
-    name, (s, ss, t) = item
-    out = f'{P}/clips/{name}.mp4'; info = probe(src[s])
-    cmd = ['ffmpeg', '-v', 'error', '-y', '-ss', str(ss)] + (['-t', str(t)] if t else []) + ['-i', src[s]]
+def make_clip(name, s, ss, t, f, info):
+    out = f'{P}/clips/{name}.mp4'
+    cmd = ['ffmpeg', '-v', 'error', '-y', '-ss', str(ss)] + (['-t', str(t)] if t else []) + ['-i', f]
     if not info['audio']:
         cmd += ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-shortest', '-map', '0:v', '-map', '1:a']
     else:
@@ -95,8 +92,17 @@ def make_clip(item):
     n = max(1, int(m['dur'] * 30 / 4))
     run(['ffmpeg', '-v', 'error', '-y', '-i', out, '-vf', f"select='not(mod(n\\,{n}))',scale=480:-2,tile=4x1", '-frames:v', '1', '-q:v', '4', f'{REP}/proofs/{name}.jpg'])
     return name, m
+def do_source(a):
+    # stream: fetch one source, cut every clip it feeds, delete it (keeps the runner disk small)
+    n, f = fetch(a); info = probe(f)
+    out = [make_clip(c, s, ss, t, f, info) for c, (s, ss, t) in sorted(jobs.items()) if s == n]
+    os.remove(f); print(f'{n}: {len(out)} clips', flush=True)
+    return out
+films = [a for a in items if kind[a['name']] == 'film' and a['name'] in {s for s, _, _ in jobs.values()}]
 with ThreadPoolExecutor(2) as ex:
-    clips = dict(ex.map(make_clip, sorted(jobs.items())))
+    clips = dict(x for lst in ex.map(do_source, films) for x in lst)
+src = dict(fetch(a) for a in items if kind[a['name']] in ('music', 'sfx'))
+credits = {a['name']: a.get('dvids') for a in films if a.get('dvids')}
 music = {}
 for n, k in kind.items():
     if k in ('music', 'sfx'):
@@ -107,7 +113,7 @@ nd = os.path.join(E, 'narration')
 if os.path.isdir(nd):
     for f in os.listdir(nd):
         if f.endswith('.mp3') or f == 'timing.json': shutil.copy(os.path.join(nd, f), f'{P}/voice/{f}')
-media = {'clips': clips, 'music': music, 'res': f'{Wd}x{H}'}
+media = {'clips': clips, 'music': music, 'res': f'{Wd}x{H}', 'credits': credits}
 json.dump(media, open(f'{REP}/media.json', 'w'), indent=1)
 shutil.rmtree(SRC)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
