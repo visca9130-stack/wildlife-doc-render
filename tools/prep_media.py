@@ -3,7 +3,8 @@ episodes/<ep>/assets.json : {"user_agent": "...", "items": [{name, url, kind: fi
    url may be "gen:testsrc:<sec>" or "gen:tone:<sec>" for tests, or "dvids:<video id>" (official DVIDS API, best landscape mp4; needs DVIDS_API_KEY).
 episodes/<ep>/cuts.json   : {clip: {src, ss, t}}  (films not used as a cut source become one whole clip)
 episodes/<ep>/narration/  : sNN.mp3 + timing.json (from narrate.yml)
-Builds public/<ep>/{clips,music,voice}/, public/<ep>/timeline.json, and a report folder (media.json, proofs, warnings)."""
+Builds public/<ep>/{clips,music,voice}/, public/<ep>/timeline.json, and a report folder (media.json, proofs, warnings).
+REVIEW MODE (res <= 480): each film is fetched small, given a 12-frame proof sheet (6x2, frame k at k*dur/12) and its source deleted at once; no edl or timeline needed."""
 import json, os, subprocess, sys, shutil
 from concurrent.futures import ThreadPoolExecutor
 C, EP, W, RES = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
@@ -41,7 +42,7 @@ def fetch(a):
     if u.startswith('dvids:'):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import dvids
-        u, info = dvids.best_file(u.split(':', 1)[1]); ext = '.mp4'
+        u, info = dvids.best_file(u.split(':', 1)[1], 720 if RES <= 480 else None); ext = '.mp4'
         a['dvids'] = info
     out = f'{SRC}/{a["name"]}{ext}'
     for i in range(4):
@@ -49,6 +50,24 @@ def fetch(a):
         if r.returncode == 0: return a['name'], out
         subprocess.run(['sleep', str(5 * (i + 1))])
     raise RuntimeError(f'download failed: {a["name"]} {r.stderr[-300:]}')
+if RES <= 480:
+    def review(a):
+        try:
+            n, f = fetch(a); info = probe(f); out = f'{P}/clips/{n}.mp4'
+            run(['ffmpeg', '-v', 'error', '-y', '-i', f, '-vf', VF0, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-an', out])
+            d = info['dur']
+            run(['ffmpeg', '-v', 'error', '-y', '-i', out, '-vf', f"fps=12/{max(d, 1):.3f},scale=320:-2,tile=6x2", '-frames:v', '1', '-q:v', '4', f'{REP}/proofs/{n}.jpg'])
+            os.remove(f)
+            return n, {'dur': d, 'src_res': f'{info["w"]}x{info["h"]}', 'audio': info['audio'], 'dvids': a.get('dvids')}
+        except Exception as e:
+            warn.append(f'{a["name"]}: {str(e)[:300]}'); return a['name'], None
+    VF0 = f'scale={Wd}:{H}:force_original_aspect_ratio=increase,crop={Wd}:{H},fps=30,setsar=1,format=yuv420p'
+    with ThreadPoolExecutor(3) as ex:
+        res = dict(ex.map(review, [a for a in items if a.get('kind', 'film') == 'film']))
+    json.dump({'clips': {k: v for k, v in res.items() if v}, 'res': f'{Wd}x{H}', 'review': True}, open(f'{REP}/media.json', 'w'), indent=1)
+    open(f'{REP}/warnings.txt', 'w').write(chr(10).join(warn) + chr(10))
+    shutil.rmtree(SRC, ignore_errors=True)
+    print(f'review: {sum(1 for v in res.values() if v)} of {len(res)} clips, {len(warn)} warnings'); sys.exit(0)
 with ThreadPoolExecutor(4) as ex:
     src = dict(ex.map(fetch, items))
 kind = {a['name']: a.get('kind', 'film') for a in items}
