@@ -1,0 +1,32 @@
+"""dvids.py: look up DVIDS clips through the official API (key in env DVIDS_API_KEY; never printed).
+  python3 tools/dvids.py check <id> <out.mp4>  -> prints the available file sizes, downloads the best one, prints its probe.
+  As a module: best_file(id) -> (url, info) for prep_media.py (asset url "dvids:<id>")."""
+import json, os, subprocess, sys, urllib.request, urllib.parse
+API = 'https://api.dvidshub.net/asset'
+def asset(vid):
+    q = urllib.parse.urlencode({'id': f'video:{vid}', 'api_key': os.environ['DVIDS_API_KEY']})
+    req = urllib.request.Request(f'{API}?{q}', headers={'Accept': 'application/json', 'User-Agent': 'wildlife-doc-prep/1.0'})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)['results']
+def _num(x):
+    try: return float(str(x).lower().replace('kbps', '').strip() or 0)
+    except ValueError: return 0
+def best_file(vid):
+    a = asset(vid)
+    files = [f for f in (a.get('files') or []) if isinstance(f, dict) and str(f.get('src', f.get('url', ''))).split('?')[0].endswith('.mp4')]
+    if not files: raise RuntimeError(f'dvids {vid}: no mp4 files listed')
+    f = max(files, key=lambda f: (_num(f.get('height')) * _num(f.get('width')), _num(f.get('bitrate')), _num(f.get('size'))))
+    return f.get('src') or f.get('url'), {'title': a.get('title'), 'credit': a.get('credit'), 'unit': a.get('unit_name'), 'virin': a.get('virin'),
+        'url': a.get('url'), 'duration': a.get('duration'), 'w': f.get('width'), 'h': f.get('height'), 'bitrate': f.get('bitrate')}
+if __name__ == '__main__' and sys.argv[1] == 'check':
+    vid, out = sys.argv[2], sys.argv[3]
+    a = asset(vid)
+    fs = a.get('files') or []
+    print('title:', a.get('title')); print('duration:', a.get('duration'), 's')
+    print('file fields:', sorted(fs[0].keys()) if fs and isinstance(fs[0], dict) else type(fs))
+    for f in fs if isinstance(fs, list) else []:
+        print('  file:', {k: v for k, v in f.items() if k not in ('src', 'url')})
+    url, info = best_file(vid)
+    subprocess.run(['curl', '-sSL', '--fail', '-o', out, url], check=True)
+    p = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration,size:stream=codec_name,width,height,bit_rate', '-of', 'json', out], capture_output=True, text=True)
+    print('downloaded probe:', p.stdout)
