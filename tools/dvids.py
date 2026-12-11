@@ -3,14 +3,19 @@
   As a module: best_file(id) -> (url, info) for prep_media.py (asset url "dvids:<id>")."""
 import json, os, subprocess, sys, urllib.request, urllib.parse, urllib.error
 API = 'https://api.dvidshub.net/asset'
+import re as _re
+def _key():
+    m = _re.search(r'key-[A-Za-z0-9]+', os.environ.get('DVIDS_API_KEY', ''))
+    if not m: raise RuntimeError('DVIDS_API_KEY secret has no key-... value')
+    return m.group(0)
 def asset(vid):
-    q = urllib.parse.urlencode({'id': f'video:{vid}', 'api_key': os.environ['DVIDS_API_KEY']})
+    q = urllib.parse.urlencode({'id': f'video:{vid}', 'api_key': _key()})
     req = urllib.request.Request(f'{API}?{q}', headers={'Accept': 'application/json', 'User-Agent': 'wildlife-doc-prep/1.0'})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.load(r)['results']
     except urllib.error.HTTPError as e:
-        k = os.environ['DVIDS_API_KEY']
+        k = _key()
         raise RuntimeError(f'DVIDS API {e.code}: ' + e.read().decode('utf-8', 'ignore')[:600].replace(k, '***') + f' | key length {len(k)}, starts with key-: {k.startswith("key-")}, key- found at: {k.find("key-")}, lines: {len(k.splitlines())}, line lengths: {[len(x) for x in k.splitlines()]}, kinds: {sorted(set("letter" if c.isalpha() else "digit" if c.isdigit() else repr(c) for c in k))}')
 def _num(x):
     try: return float(str(x).lower().replace('kbps', '').strip() or 0)
