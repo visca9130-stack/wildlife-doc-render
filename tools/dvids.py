@@ -11,7 +11,7 @@ def asset(vid):
             return json.load(r)['results']
     except urllib.error.HTTPError as e:
         k = os.environ['DVIDS_API_KEY']
-        raise RuntimeError(f'DVIDS API {e.code}: ' + e.read().decode('utf-8', 'ignore')[:600].replace(k, '***') + f' | key length {len(k)}, starts with key-: {k.startswith("key-")}, has spaces: {k != k.strip()}')
+        raise RuntimeError(f'DVIDS API {e.code}: ' + e.read().decode('utf-8', 'ignore')[:600].replace(k, '***') + f' | key length {len(k)}, starts with key-: {k.startswith("key-")}, key- found at: {k.find("key-")}, lines: {len(k.splitlines())}, line lengths: {[len(x) for x in k.splitlines()]}, kinds: {sorted(set("letter" if c.isalpha() else "digit" if c.isdigit() else repr(c) for c in k))}')
 def _num(x):
     try: return float(str(x).lower().replace('kbps', '').strip() or 0)
     except ValueError: return 0
