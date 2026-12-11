@@ -126,9 +126,16 @@ jobs:
           ffmpeg -v error -i video.mp4 -i sound.m4a -map 0:v -map 1:a -c copy -movflags +faststart final.mp4
           echo "loudness:"; ffmpeg -hide_banner -i final.mp4 -af ebur128=peak=true -f null - 2>&1 | grep -E '^\s+(I|Peak):' | tail -2
           ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of compact final.mp4
+          if [ "$(jq -r '.preview // true' $T)" = "true" ]; then
+            ffmpeg -v error -i final.mp4 -vf scale=-2:720 -c:v libx264 -preset veryfast -crf 28 -c:a aac -b:a 96k -movflags +faststart preview.mp4
+            ls -l preview.mp4 | awk '{print "preview bytes", $5}'
+            (cd $GITHUB_WORKSPACE && bash tools/lock-owner.sh $P/preview.mp4 $RUNNER_TEMP/locked-preview)
+          fi
           cd $GITHUB_WORKSPACE && bash tools/lock-owner.sh $P/final.mp4 $RUNNER_TEMP/locked && rm -rf $P
       - uses: actions/upload-artifact@v4
         with: {name: locked, path: '${{ runner.temp }}/locked', retention-days: 1, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: locked-preview, path: '${{ runner.temp }}/locked-preview', retention-days: 1, compression-level: 0, if-no-files-found: ignore}
   cleanup:
     needs: join
     if: needs.join.result == 'success'
