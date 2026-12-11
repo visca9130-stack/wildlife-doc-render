@@ -1,13 +1,17 @@
 """dvids.py: look up DVIDS clips through the official API (key in env DVIDS_API_KEY; never printed).
   python3 tools/dvids.py check <id> <out.mp4>  -> prints the available file sizes, downloads the best one, prints its probe.
   As a module: best_file(id) -> (url, info) for prep_media.py (asset url "dvids:<id>")."""
-import json, os, subprocess, sys, urllib.request, urllib.parse
+import json, os, subprocess, sys, urllib.request, urllib.parse, urllib.error
 API = 'https://api.dvidshub.net/asset'
 def asset(vid):
     q = urllib.parse.urlencode({'id': f'video:{vid}', 'api_key': os.environ['DVIDS_API_KEY']})
     req = urllib.request.Request(f'{API}?{q}', headers={'Accept': 'application/json', 'User-Agent': 'wildlife-doc-prep/1.0'})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)['results']
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)['results']
+    except urllib.error.HTTPError as e:
+        k = os.environ['DVIDS_API_KEY']
+        raise RuntimeError(f'DVIDS API {e.code}: ' + e.read().decode('utf-8', 'ignore')[:600].replace(k, '***') + f' | key length {len(k)}, starts with key-: {k.startswith("key-")}, has spaces: {k != k.strip()}')
 def _num(x):
     try: return float(str(x).lower().replace('kbps', '').strip() or 0)
     except ValueError: return 0
