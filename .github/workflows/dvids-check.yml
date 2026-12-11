@@ -1,0 +1,15 @@
+name: dvids-check
+run-name: dvids-check
+on:
+  workflow_dispatch:
+    inputs:
+      id: {description: 'DVIDS video id', required: true}
+permissions: {contents: read}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg > /dev/null
+      - env: {DVIDS_API_KEY: '${{ secrets.DVIDS_API_KEY }}'}
+        run: python3 tools/dvids.py check "${{ inputs.id }}" $RUNNER_TEMP/clip.mp4 && rm -f $RUNNER_TEMP/clip.mp4
