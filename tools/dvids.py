@@ -24,6 +24,8 @@ def best_file(vid):
     a = asset(vid)
     files = [f for f in (a.get('files') or []) if isinstance(f, dict) and str(f.get('src', f.get('url', ''))).split('?')[0].endswith('.mp4')]
     if not files: raise RuntimeError(f'dvids {vid}: no mp4 files listed')
+    land = [f for f in files if _num(f.get('width')) >= _num(f.get('height'))]
+    files = land or files
     f = max(files, key=lambda f: (_num(f.get('height')) * _num(f.get('width')), _num(f.get('bitrate')), _num(f.get('size'))))
     return f.get('src') or f.get('url'), {'title': a.get('title'), 'credit': a.get('credit'), 'unit': a.get('unit_name'), 'virin': a.get('virin'),
         'url': a.get('url'), 'duration': a.get('duration'), 'w': f.get('width'), 'h': f.get('height'), 'bitrate': f.get('bitrate')}
